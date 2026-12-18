@@ -6,27 +6,50 @@
 const accounts=[{"code": "6204300", "name": "Persatuan Hindu UPM", "source": true}, {"code": "6248700", "name": "Program Pembangunan Siswa Sulung Keluarga", "source": true}, {"code": "6201200", "name": "Tabung Hadiah Pelajar", "source": true}, {"code": "6554600", "name": "Tabung Amanah Pemerkasaan Pelajar", "source": true}, {"code": "6541600", "name": "Akaun Amanah Insurans & Kebajikan Pelajar Pasca Siswazah Tempatan", "source": true}, {"code": "6291390", "name": "Tasfforce Kebajikan UA Malaysia", "source": false}, {"code": "6200300", "name": "Tabung Perlindungan Pelajar Prasiswazah", "source": true}, {"code": "6206100", "name": "Tabung Amanah Sultan Alaeddin Sulaiman", "source": true}, {"code": "6230500", "name": "Aktiviti Pembangunan Sahsiah Pelajar", "source": true}, {"code": "6553400", "name": "Kelab Debat Serdang Royal", "source": false}, {"code": "6539100", "name": "Tabung Kokurikulum Pelajar", "source": true}, {"code": "6291160", "name": "Perkhidmatan dan Sewaan Fasiliti BHEP", "source": true}, {"code": "6200200", "name": "Tabung Kebajikan Pelajar Prasiswazah", "source": true}, {"code": "6247600", "name": "Akaun Amanah MAKUM", "source": true}, {"code": "6230600", "name": "Sumbangan Agensi Luar", "source": true}, {"code": "6539200", "name": "Akaun Amanah Kenderaan", "source": true}, {"code": "6291600", "name": "Akaun Amanah Dapur Siswa Madani UPM", "source": true}, {"code": "6630047", "name": "Akaun Amanah Caj Perkhidmatan Aktiviti Penjanaan", "source": true}];
 const menu=[["dashboard","▦","Dashboard Utama"],["accounts","▤","Senarai 18 Akaun"],["transactions","⇄","Transaksi & Semester"],["governance","♙","Jawatankuasa & Mesyuarat"],["approvals","▣","TOR & Rujukan"],["documents","▣","Pusat Dokumen"],["reports","▥","Laporan & Audit"]];
 let semesters=[{nama:"S2 2025/2026",aktif:true},{nama:"S1 2026/2027",aktif:true},{nama:"Lain-lain / belum ditetapkan",aktif:true}];
-let state={page:"dashboard",code:"6539100",semester:"S1 2026/2027",search:"",records:[],docs:[],approvals:[],meetings:[]};
+let state={page:"dashboard",code:"6539100",semester:"S1 2026/2027",search:"",records:[]};
 const fmt=n=>"RM "+Number(n||0).toLocaleString("ms-MY",{minimumFractionDigits:2,maximumFractionDigits:2});
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const selected=()=>accounts.find(a=>a.code===state.code);
 const role=()=>currentProfile?.peranan==="pegawai_rekod"?"Pegawai Rekod":"Pengurusan";
-const canEdit=()=>Boolean(currentProfile?.peranan==="pegawai_rekod" && currentProfile?.status==="aktif");
+const authorized=()=>Boolean(authReady && currentProfile?.status==="aktif" && ["pegawai_rekod","pengurusan"].includes(currentProfile.peranan));
+const canEdit=()=>Boolean(authorized() && currentProfile.peranan==="pegawai_rekod");
 const roleNote=()=>canEdit()?`Akaun Pegawai Rekod: kebenaran menambah dan mengubah transaksi tertakluk kepada polisi RLS Supabase.`:`Akaun Pengurusan: akses melihat sahaja. Polisi RLS Supabase menentukan kebenaran sebenar.`;
 
 const rows=()=>state.records.filter(r=>r.code===state.code&&r.semester===state.semester);
 const totals=arr=>arr.reduce((a,r)=>{if(r.status==="Direkod"){a[r.type==="Masuk"?"income":"expense"]+=Number(r.amount)}return a},{income:0,expense:0});
 const filterAccount=(code,sem)=>state.records.filter(r=>(!code||r.code===code)&&(!sem||r.semester===sem));
-function navigate(p){state.page=p;render()}
-function render(){if(!currentProfile){showLogin();return;}document.getElementById("nav").innerHTML=menu.map(([k,i,t])=>`<button class="${state.page===k?"active":""}" onclick="navigate('${k}')"><span>${i}</span>${t}</button>`).join("");
+const routeFromHash=()=>{const p=location.hash.slice(1);return menu.some(([key])=>key===p)?p:"dashboard";};
+function navigate(p){
+ if(!authorized())return showLogin("Sila log masuk dahulu.");
+ if(!menu.some(([key])=>key===p))p="dashboard";
+ if(location.hash.slice(1)!==p){location.hash=p;return;}
+ void verifyRoute();
+}
+let routeVersion=0;
+async function verifyRoute(){
+ if(!authorized())return;
+ const routeRequest=++routeVersion, version=authVersion, profile=currentProfile;
+ const target=routeFromHash();
+ try{
+  const {data:{user},error}=await db.auth.getUser();
+  if(version!==authVersion||routeRequest!==routeVersion||!authorized())return;
+  if(error||!user||user.id!==profile.id){await initializeUser();return;}
+  const result=await db.from("profil_pengguna").select("id,nama_penuh,peranan,status").eq("id",user.id).maybeSingle();
+  if(version!==authVersion||routeRequest!==routeVersion||!authorized())return;
+  if(result.error||!result.data||result.data.status!=="aktif"||result.data.peranan!==profile.peranan){await initializeUser();return;}
+  state.page=target;showSelectedPage();
+ }catch{if(version===authVersion&&routeRequest===routeVersion){lockApp("Gagal menyemak akses. Sila log masuk semula.");}}
+}
+window.addEventListener("hashchange",()=>{if(authorized())void verifyRoute();});
+function render(){if(!authorized())return;document.getElementById("nav").innerHTML=menu.map(([k,i,t])=>`<button class="${state.page===k?"active":""}" onclick="navigate('${k}')"><span>${i}</span>${t}</button>`).join("");
 const headings={dashboard:["Dashboard Pengurusan","Ringkasan pemantauan, bukan penyatuan dana antara akaun"],accounts:["Senarai Akaun Tabung","18 vot dengan sumber kewangan dan jawatankuasa berasingan"],transactions:["Transaksi Mengikut Vot & Semester","Setiap transaksi dipautkan kepada satu vot dan satu semester"],governance:["Jawatankuasa & Mesyuarat","Tadbir urus berasingan mengikut akaun"],approvals:["TOR & Rujukan Akaun","Daftar kelulusan dan status TOR"],documents:["Pusat Dokumen","Indeks dokumen dan pautan folder rangkaian BHEP"],reports:["Laporan & Jejak Audit","Semakan transaksi dan eksport rekod"]};
 document.getElementById("heading").textContent=headings[state.page][0];document.getElementById("subtitle").textContent=headings[state.page][1];
 document.getElementById("content").innerHTML=`<div class="notice">${roleNote()} Kebenaran akses dikuatkuasakan oleh polisi RLS pangkalan data.</div>`+({dashboard,accounts:accountPage,transactions:transactionPage,governance,approvals,documents,reports})[state.page]();
 }
-function dashboard(){const confirmed=state.records.filter(r=>r.status==="Direkod"),t=totals(confirmed),pending=state.records.filter(r=>r.status==="Direkod").length;const series=accounts.map(a=>({code:a.code,...totals(filterAccount(a.code))}));const max=Math.max(1,...series.map(x=>Math.max(x.income,x.expense)));return `<div class="notice">Paparan ujian: angka berasal daripada rekod transaksi dalam Supabase. Ini bukan baki rasmi; baki awal dan rekonsiliasi perlu disahkan dengan Bendahari.</div><div class="metrics"><div class="card metric"><small>Akaun Berdaftar</small><strong>18</strong><span>18 vot berasingan</span></div><div class="card metric"><small>Wang Masuk Direkod</small><strong>${fmt(t.income)}</strong><span>Rekod Supabase</span></div><div class="card metric"><small>Wang Keluar Direkod</small><strong>${fmt(t.expense)}</strong><span>Rekod Supabase</span></div><div class="card metric"><small>Jumlah Transaksi</small><strong>${pending}</strong><span>Rekod Supabase</span></div></div><div class="cols"><div class="card"><h2 class="sectiontitle">Perbandingan Masuk / Keluar Mengikut Vot</h2><div class="bars">${series.map(x=>`<div class="barpair" title="${x.code}: masuk ${fmt(x.income)}, keluar ${fmt(x.expense)}"><div class="bar" style="height:${Math.max(2,100*x.income/max)}%"></div><div class="bar out" style="height:${Math.max(2,100*x.expense/max)}%"></div><label>${x.code.slice(-4)}</label></div>`).join("")}</div><div class="legend"><b style="background:#9b426d"></b>Wang masuk <b style="background:#aaa0aa"></b>Wang keluar <span class="muted"> • Label 4 digit terakhir vot</span></div></div><div class="card"><h2 class="sectiontitle">Status Tadbir Urus</h2><table><tr><td>Akaun berdaftar</td><td><strong>18</strong></td></tr><tr><td>Fail Excel sumber tersedia</td><td><strong>16</strong></td></tr><tr><td>Belum mempunyai fail sumber</td><td><strong>2</strong></td></tr><tr><td>Tarikh tamat akaun disahkan</td><td><span class="tag warn">Belum dimasukkan</span></td></tr><tr><td>TOR / kelulusan disahkan</td><td><span class="tag warn">Belum dimasukkan</span></td></tr><tr><td>Mesyuarat JK</td><td><span class="tag warn">Belum dimasukkan</span></td></tr></table><p class="muted" style="font-size:12px">Akaun tidak digabungkan secara perakaunan; paparan ini hanya agregat pemantauan.</p></div></div>`}
+function dashboard(){const confirmed=state.records.filter(r=>r.status==="Direkod"),t=totals(confirmed),pending=state.records.filter(r=>r.status==="Direkod").length;const series=accounts.map(a=>({code:a.code,...totals(filterAccount(a.code))}));const max=Math.max(1,...series.map(x=>Math.max(x.income,x.expense)));return `<div class="notice">Paparan ujian: angka berasal daripada rekod transaksi dalam Supabase. Ini bukan baki rasmi; baki awal dan rekonsiliasi perlu disahkan dengan Bendahari.</div><div class="metrics"><div class="card metric"><small>Akaun Berdaftar</small><strong>18</strong><span>18 vot berasingan</span></div><div class="card metric"><small>Wang Masuk Direkod</small><strong>${fmt(t.income)}</strong><span>Rekod Supabase</span></div><div class="card metric"><small>Wang Keluar Direkod</small><strong>${fmt(t.expense)}</strong><span>Rekod Supabase</span></div><div class="card metric"><small>Jumlah Transaksi</small><strong>${pending}</strong><span>Rekod Supabase</span></div></div><div class="cols"><div class="card"><h2 class="sectiontitle">Perbandingan Masuk / Keluar Mengikut Vot</h2><div class="bars">${series.map(x=>`<div class="barpair" title="${x.code}: masuk ${fmt(x.income)}, keluar ${fmt(x.expense)}"><div class="bar" style="height:${Math.max(2,100*x.income/max)}%"></div><div class="bar out" style="height:${Math.max(2,100*x.expense/max)}%"></div><label>${x.code.slice(-4)}</label></div>`).join("")}</div><div class="legend"><b style="background:#9b426d"></b>Wang masuk <b style="background:#aaa0aa"></b>Wang keluar <span class="muted"> • Label 4 digit terakhir vot</span></div></div><div class="card"><h2 class="sectiontitle">Status Tadbir Urus</h2><table><tr><td>Akaun berdaftar</td><td><strong>18</strong></td></tr><tr><td>Fail Excel sumber tersedia</td><td><strong>16</strong></td></tr><tr><td>Belum mempunyai fail sumber</td><td><strong>2</strong></td></tr><tr><td>Tarikh tamat akaun disahkan</td><td><button class="btn secondary" onclick="navigate('governance')">Lihat butiran</button></td></tr><tr><td>TOR / kelulusan disahkan</td><td><button class="btn secondary" onclick="navigate('approvals')">Lihat butiran</button></td></tr><tr><td>Mesyuarat JK</td><td><button class="btn secondary" onclick="navigate('governance')">Lihat butiran</button></td></tr></table><p class="muted" style="font-size:12px">Akaun tidak digabungkan secara perakaunan; paparan ini hanya agregat pemantauan.</p></div></div>`}
 function accountPage(){let q=state.search.toLowerCase();return `<div class="card"><div class="toolbar"><input placeholder="Cari kod vot atau nama tabung" value="${esc(state.search)}" oninput="state.search=this.value;render()"><button class="btn secondary" onclick="state.search='';render()">Kosongkan</button><button class="btn" type="button" onclick="printAccountSummary()">🖨 Cetak Rumusan 18 Tabung / PDF</button></div><div class="scroll"><table><thead><tr><th>Kod Vot</th><th>Nama Akaun</th><th>Fail Sumber</th><th>Rekod Demonstrasi</th><th>Tindakan</th></tr></thead><tbody>${accounts.filter(a=>a.code.includes(q)||a.name.toLowerCase().includes(q)).map(a=>`<tr><td><strong>${a.code}</strong></td><td>${esc(a.name)}</td><td><span class="tag ${a.source?"":"warn"}">${a.source?"Ada Excel":"Belum ada Excel"}</span></td><td>${filterAccount(a.code).length}</td><td><button class="btn secondary" onclick="state.code='${a.code}';navigate('transactions')">Lihat Lejar</button></td></tr>`).join("")}</tbody></table></div></div>`}
 function printAccountSummary(){
- if(!currentProfile){alert("Sila log masuk dahulu.");return;}
+ if(!authorized()){alert("Sila log masuk dahulu.");return;}
  const popup=window.open("","_blank");
  if(!popup){alert("Sila benarkan pop-up untuk mencetak rumusan.");return;}
  const today=new Date().toLocaleDateString("ms-MY",{day:"2-digit",month:"long",year:"numeric"});
@@ -48,7 +71,7 @@ function printAccountSummary(){
  </body></html>`;
  popup.document.open();popup.document.write(html);popup.document.close();popup.focus();
 }
-function selectors(){return `<div class="toolbar"><select id="vot" onchange="state.code=this.value;render()">${accounts.map(a=>`<option value="${a.code}" ${state.code===a.code?"selected":""}>${a.code} — ${esc(a.name)}</option>`).join("")}</select><select onchange="state.semester=this.value;render()">${semesterOptions().map(s=>`<option value="${esc(s)}" ${state.semester===s?"selected":""}>${esc(s)}</option>`).join("")}</select>${canEdit()?`<button type="button" class="btn secondary" onclick="toggleSemesterForm()">+ Tambah Semester</button>`:""}</div>${canEdit()?`<form id="semesterForm" hidden onsubmit="saveSemester(event)" class="card" style="margin-bottom:15px;background:#fcf8fa"><h3 class="sectiontitle">Daftar Semester Baharu</h3><div class="formgrid"><label class="field">Nama Semester<input name="nama" placeholder="Contoh: S2 2026/2027" maxlength="50" required></label><label class="field">Status<select name="aktif"><option value="true">Aktif</option><option value="false">Tidak aktif</option></select></label><label class="field">Tarikh Mula (pilihan)<input name="mula" type="date"></label><label class="field">Tarikh Tamat (pilihan)<input name="tamat" type="date"></label></div><div style="margin-top:12px"><button class="btn" type="submit">Simpan Semester ke Supabase</button></div></form>`:""}`}
+function selectors(includeSemester=true){return `<div class="toolbar"><select id="vot" onchange="state.code=this.value;showSelectedPage()">${accounts.map(a=>`<option value="${a.code}" ${state.code===a.code?"selected":""}>${a.code} — ${esc(a.name)}</option>`).join("")}</select>${includeSemester?`<select onchange="state.semester=this.value;render()">${semesterOptions().map(s=>`<option value="${esc(s)}" ${state.semester===s?"selected":""}>${esc(s)}</option>`).join("")}</select>`:""}${includeSemester&&canEdit()?`<button type="button" class="btn secondary" onclick="toggleSemesterForm()">+ Tambah Semester</button>`:""}</div>${includeSemester&&canEdit()?`<form id="semesterForm" hidden onsubmit="saveSemester(event)" class="card" style="margin-bottom:15px;background:#fcf8fa"><h3 class="sectiontitle">Daftar Semester Baharu</h3><div class="formgrid"><label class="field">Nama Semester<input name="nama" placeholder="Contoh: S2 2026/2027" maxlength="50" required></label><label class="field">Status<select name="aktif"><option value="true">Aktif</option><option value="false">Tidak aktif</option></select></label><label class="field">Tarikh Mula (pilihan)<input name="mula" type="date"></label><label class="field">Tarikh Tamat (pilihan)<input name="tamat" type="date"></label></div><div style="margin-top:12px"><button class="btn" type="submit">Simpan Semester ke Supabase</button></div></form>`:""}`}
 function semesterManagement(){
  const body=semesters.map(s=>`<tr><td><strong>${esc(s.nama)}</strong></td><td>${esc(s.tarikh_mula||"Belum ditetapkan")}</td><td>${esc(s.tarikh_tamat||"Belum ditetapkan")}</td><td><span class="tag ${s.aktif?"":"warn"}">${s.aktif?"Aktif":"Tidak aktif"}</span></td><td>${canEdit()?`<button type="button" class="btn secondary" onclick="openEditSemester('${encodeURIComponent(s.nama)}')">✎ Edit</button>`:"Lihat sahaja"}</td></tr>`).join("");
  return `<div class="card" style="margin:0 0 16px"><div class="boxline"><h2 class="sectiontitle" style="margin:0">Pengurusan Semester</h2><span class="muted" style="font-size:12px">Tarikh dan status sahaja boleh diubah; nama semester dikekalkan.</span></div><div class="scroll"><table><thead><tr><th>Semester</th><th>Tarikh Mula</th><th>Tarikh Tamat</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>${body||'<tr><td colspan="5">Tiada semester didaftarkan.</td></tr>'}</tbody></table></div><div id="semesterEditArea"></div></div>`;
@@ -79,9 +102,11 @@ async function updateSemester(e){
 function semesterOptions(){const names=new Set(semesters.filter(x=>x.aktif).map(x=>x.nama));for(const r of state.records)if(r.semester)names.add(r.semester);names.add(state.semester);return [...names].sort((a,b)=>a.localeCompare(b,"ms"));}
 function toggleSemesterForm(){if(!canEdit())return;const el=document.getElementById("semesterForm");if(el)el.hidden=!el.hidden;}
 async function saveSemester(e){e.preventDefault();if(!canEdit())return alert("Akses Pegawai Rekod diperlukan.");const f=new FormData(e.target);const nama=String(f.get("nama")||"").trim();const mula=f.get("mula")||null,tamat=f.get("tamat")||null;if(!nama)return alert("Nama semester diperlukan.");if(mula&&tamat&&mula>tamat)return alert("Tarikh tamat mesti selepas tarikh mula.");if(semesters.some(x=>x.nama.toLowerCase()===nama.toLowerCase()))return alert("Semester ini sudah didaftarkan.");const {error}=await db.from("semester").insert({nama,tarikh_mula:mula,tarikh_tamat:tamat,aktif:f.get("aktif")==="true"});if(error)return alert("Tidak berjaya menyimpan semester: "+error.message+". Pastikan skrip SQL persediaan semester telah dijalankan.");await loadSemesters();if(f.get("aktif")==="true")state.semester=nama;render();alert("Semester berjaya disimpan dalam Supabase.");}
-async function loadSemesters(){const {data,error}=await db.from("semester").select("nama,aktif,tarikh_mula,tarikh_tamat").order("nama");if(error){console.warn("Senarai semester belum tersedia:",error.message);return;}semesters=data||[];}
-function transactionPage(){let a=selected(),rs=rows(),t=totals(rs),pending=rs.length;return `<div class="card" style="margin-bottom:16px"><div class="boxline"><div><h2 class="sectiontitle" style="margin:0">${a.code} · ${esc(a.name)}</h2><div class="sub">Akaun berasingan · ${a.source?"Fail sumber tersedia":"Tiada fail sumber"}</div></div><span class="tag warn">Baki awal belum disahkan</span></div>${selectors()}${semesterManagement()}<div class="detail"><div class="card"><small>Wang masuk direkod</small><strong style="color:#8e355f">${fmt(t.income)}</strong></div><div class="card"><small>Wang keluar direkod</small><strong>${fmt(t.expense)}</strong></div><div class="card"><small>Perubahan bersih</small><strong>${fmt(t.income-t.expense)}</strong></div></div><div class="notice">Baki akhir tidak dikira sebagai baki rasmi selagi baki awal dan rekonsiliasi belum disahkan. ${pending} transaksi direkod dalam sesi ini.</div><div class="boxline"><h2 class="sectiontitle" style="margin:0">Lejar ${esc(state.semester)}</h2><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn secondary" type="button" onclick="printLedger()">🖨 Cetak Lejar / PDF</button>${canEdit()?`<button class="btn" onclick="document.getElementById('newtx').hidden=!document.getElementById('newtx').hidden">+ Rekod Transaksi</button>`:`<span class="tag warn">Akses baca sahaja</span>`}</div></div><form id="newtx" hidden onsubmit="addTx(event)" class="card" style="margin-bottom:16px;background:#fcf8fa"><div class="formgrid"><label class="field">Tarikh<input name="date" type="date" required></label><label class="field">Jenis transaksi<select name="type"><option>Masuk</option><option>Keluar</option></select></label><label class="field">Amaun (RM)<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">Kategori<input name="category" placeholder="Contoh: Program / Sumbangan" required></label><label class="field wide">Perihal<input name="desc" required placeholder="Tujuan penerimaan / pembayaran"></label><label class="field wide">Rujukan dokumen<input name="reference" placeholder="No. rujukan atau laluan fail rangkaian"></label></div><div style="margin-top:13px"><button class="btn">Simpan ke Supabase</button></div></form><div class="scroll"><table><tr><th>Tarikh</th><th>Kategori / Perihal</th><th>Wang Masuk</th><th>Wang Keluar</th><th>Status</th><th>Tindakan</th></tr>${rs.length?rs.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.category)}<div class="muted">${esc(r.desc)}</div></td><td>${r.type==="Masuk"?fmt(r.amount):"—"}</td><td>${r.type==="Keluar"?fmt(r.amount):"—"}</td><td><span class="tag ${r.status==="Direkod"?"":"warn"}">${esc(r.status)}</span></td><td>${canEdit()?`<button class="btn secondary" onclick="editTx('${r.id}')">Ubah</button>`:"Lihat sahaja"}</td></tr>`).join(""):`<tr><td colspan="6"><div class="empty">Belum ada transaksi Supabase untuk vot dan semester ini. Data Excel asal belum dimigrasi.</div></td></tr>`}</table></div></div>`}
+async function loadSemesters(){const version=authVersion;const {data,error}=await db.from("semester").select("nama,aktif,tarikh_mula,tarikh_tamat").order("nama");if(version!==authVersion)return;if(error){console.warn("Senarai semester belum tersedia:",error.message);return;}semesters=data||[];}
+function transactionPage(){let a=selected(),rs=rows(),t=totals(rs),pending=rs.length;return `<div class="card" style="margin-bottom:16px"><div class="boxline"><div><h2 class="sectiontitle" style="margin:0">${a.code} · ${esc(a.name)}</h2><div class="sub">Akaun berasingan · ${a.source?"Fail sumber tersedia":"Tiada fail sumber"}</div></div><span class="tag warn">Baki awal belum disahkan</span></div>${selectors()}${semesterManagement()}<div class="detail"><div class="card"><small>Wang masuk direkod</small><strong style="color:#8e355f">${fmt(t.income)}</strong></div><div class="card"><small>Wang keluar direkod</small><strong>${fmt(t.expense)}</strong></div><div class="card"><small>Perubahan bersih</small><strong>${fmt(t.income-t.expense)}</strong></div></div><div class="notice">Baki akhir tidak dikira sebagai baki rasmi selagi baki awal dan rekonsiliasi belum disahkan. ${pending} transaksi direkod dalam sesi ini.</div><div class="boxline"><h2 class="sectiontitle" style="margin:0">Lejar ${esc(state.semester)}</h2><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn secondary" type="button" onclick="printLedger()">🖨 Cetak Lejar / PDF</button>${canEdit()?`<button class="btn" onclick="document.getElementById('newtx').hidden=!document.getElementById('newtx').hidden">+ Rekod Transaksi</button>`:`<span class="tag warn">Akses baca sahaja</span>`}</div></div>${canEdit()?`<form id="newtx" hidden onsubmit="addTx(event)" class="card" style="margin-bottom:16px;background:#fcf8fa"><div class="formgrid"><label class="field">Tarikh<input name="date" type="date" required></label><label class="field">Jenis transaksi<select name="type"><option>Masuk</option><option>Keluar</option></select></label><label class="field">Amaun (RM)<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">Kategori<input name="category" placeholder="Contoh: Program / Sumbangan" required></label><label class="field wide">Perihal<input name="desc" required placeholder="Tujuan penerimaan / pembayaran"></label><label class="field wide">Rujukan dokumen<input name="reference" placeholder="No. rujukan atau laluan fail rangkaian"></label></div><div style="margin-top:13px"><button class="btn">Simpan ke Supabase</button></div></form>`:""}<div class="scroll"><table><tr><th>Tarikh</th><th>Kategori / Perihal</th><th>Wang Masuk</th><th>Wang Keluar</th><th>Status</th><th>Tindakan</th></tr>${rs.length?rs.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.category)}<div class="muted">${esc(r.desc)}</div></td><td>${r.type==="Masuk"?fmt(r.amount):"—"}</td><td>${r.type==="Keluar"?fmt(r.amount):"—"}</td><td><span class="tag ${r.status==="Direkod"?"":"warn"}">${esc(r.status)}</span></td><td>${canEdit()?`<button class="btn secondary" onclick="editTx('${r.id}')">Ubah</button>`:"Lihat sahaja"}</td></tr>`).join(""):`<tr><td colspan="6"><div class="empty">Belum ada transaksi Supabase untuk vot dan semester ini. Data Excel asal belum dimigrasi.</div></td></tr>`}</table></div></div>`}
 async function printLedger(){
+ if(!authorized())return;
+ const version=authVersion;
  const code=state.code, semester=state.semester, a=selected();
  const popup=window.open("","_blank");
  if(!popup){alert("Sila benarkan pop-up untuk mencetak lejar.");return;}
@@ -95,6 +120,7 @@ async function printLedger(){
        .order("tarikh_transaksi",{ascending:true}).order("id",{ascending:true})
        .range(from,from+chunk-1);
      if(error)throw new Error(error.message);
+     if(version!==authVersion||!authorized()){popup.close();return;}
      data.push(...part);
      if(part.length<chunk)break;
      from+=chunk;
@@ -111,34 +137,323 @@ async function printLedger(){
  }catch(err){popup.document.body.textContent="Gagal mendapatkan lejar: "+err.message;}
 }
 async function addTx(e){e.preventDefault();if(!canEdit())return alert("Akses menulis tidak dibenarkan.");const f=new FormData(e.target);const amt=Number(f.get("amount"));if(!Number.isFinite(amt)||amt<=0)return alert("Amaun tidak sah.");const payload={kod_vot:state.code,semester:state.semester,tarikh_transaksi:f.get("date"),no_rujukan:String(f.get("reference")||""),keterangan:String(f.get("category")||"")+" — "+String(f.get("desc")||""),wang_masuk:f.get("type")==="Masuk"?amt:0,wang_keluar:f.get("type")==="Keluar"?amt:0,status_pengesahan:"Direkod"};const {error}=await db.from("e-tabung-bhep-latihan").insert(payload);if(error){alert("Gagal simpan: "+error.message);return;}await loadData();alert("Rekod ujian disimpan dalam Supabase.");}
-async function editTx(id){if(!canEdit())return alert("Akses baca sahaja.");const r=state.records.find(x=>String(x.id)===String(id));if(!r)return;const v=prompt("Amaun baharu (RM):",r.amount);if(v===null)return;const n=Number(v);if(!Number.isFinite(n)||n<=0)return alert("Amaun tidak sah.");const payload=r.type==="Masuk"?{wang_masuk:n,wang_keluar:0}:{wang_keluar:n,wang_masuk:0};const {error}=await db.from("e-tabung-bhep-latihan").update(payload).eq("id",id);if(error)return alert("Gagal kemas kini: "+error.message);await loadData();alert("Transaksi dikemas kini dalam Supabase. Jejak audit perubahan masih perlu dibangunkan.");}
-function governance(){return `<div class="card"><h2 class="sectiontitle">Daftar Jawatankuasa & Mesyuarat Mengikut Vot</h2>${selectors()}<div class="formgrid"><div class="field">Pengerusi Jawatankuasa<input placeholder="Belum dimasukkan" disabled></div><div class="field">Setiausaha<input placeholder="Belum dimasukkan" disabled></div><div class="field">Tarikh tamat akaun<input placeholder="Belum disahkan" disabled></div><div class="field">Mesyuarat terakhir<input placeholder="Belum disahkan" disabled></div></div><div class="notice">Modul ini menunjukkan medan yang diperlukan. Maklumat jawatankuasa dan mesyuarat belum disahkan daripada dokumen sumber; tidak direka atau diandaikan.</div><div class="empty">Senarai keanggotaan JK, mesyuarat dan status tindakan akan dipaparkan di sini selepas migrasi dan semakan.</div></div>`}
-function approvals(){return `<div class="card"><h2 class="sectiontitle">TOR & Dokumen Rujukan Mengikut Akaun</h2>${selectors()}<table><tr><th>Jenis</th><th>Status</th><th>Rujukan</th></tr><tr><td>Terma Rujukan (TOR)</td><td><span class="tag warn">Belum disahkan</span></td><td>—</td></tr><tr><td>Kelulusan pembukaan / penggunaan akaun</td><td><span class="tag warn">Belum disahkan</span></td><td>—</td></tr><tr><td>Tarikh tamat / pembaharuan</td><td><span class="tag warn">Belum disahkan</span></td><td>—</td></tr></table></div>`}
-function documents(){return `<div class="card"><h2 class="sectiontitle">Indeks Pusat Dokumen BHEP</h2>${selectors()}<div class="notice">Folder rangkaian sebenar belum diberikan. Prototaip ini tidak boleh memuat naik fail ke pelayan atau membuka laluan rangkaian secara automatik.</div><form onsubmit="addDoc(event)" class="formgrid"><label class="field">Jenis dokumen<select name="type"><option>TOR</option><option>Minit Mesyuarat</option><option>Surat Kelulusan</option><option>Jawatankuasa</option><option>Dokumen Kewangan</option></select></label><label class="field">Tajuk<input name="title" required placeholder="Tajuk dokumen"></label><label class="field wide">Laluan rangkaian / rujukan<input name="path" placeholder="Contoh: \\\\pelayan\\BHEP\\..." required></label><div><button class="btn" ${canEdit()?"":"disabled"}>Daftar Rujukan Demonstrasi</button></div></form><div class="scroll" style="margin-top:15px"><table><tr><th>Vot</th><th>Jenis</th><th>Tajuk</th><th>Lokasi / Rujukan</th></tr>${state.docs.filter(d=>d.code===state.code).map(d=>`<tr><td>${d.code}</td><td>${esc(d.type)}</td><td>${esc(d.title)}</td><td>${esc(d.path)}</td></tr>`).join("")||`<tr><td colspan="4" class="muted">Tiada dokumen demonstrasi didaftarkan</td></tr>`}</table></div></div>`}
-function addDoc(e){e.preventDefault();if(!canEdit()){alert("Tiada kebenaran mengemas kini vot ini.");return;}let f=new FormData(e.target);state.docs.push({code:state.code,type:f.get("type"),title:f.get("title"),path:f.get("path")});render()}
-function reports(){return `<div class="card"><h2 class="sectiontitle">Laporan & Jejak Audit Demonstrasi</h2><p class="muted">Eksport CSV mengandungi transaksi yang direkod dalam sesi prototaip ini sahaja. Tiada rekod rasmi diimport.</p><div class="toolbar"><button class="btn" onclick="exportCSV()">Eksport Transaksi CSV</button><button class="btn secondary" onclick="navigate('transactions')">Lihat Lejar</button></div><table><tr><th>Petunjuk</th><th>Bilangan</th></tr><tr><td>Rekod Supabase</td><td>${state.records.length}</td></tr><tr><td>Direkod</td><td>${state.records.filter(r=>r.status==="Direkod").length}</td></tr><tr><td>Menunggu pengesahan rasmi</td><td>Semua rekod Supabase</td></tr></table><div class="notice">Jejak audit kekal, pengesahan identiti, sekatan akses sebenar dan penyimpanan transaksi memerlukan pangkalan data serta pelayan.</div></div>`}
-function exportCSV(){const cols=["id","code","semester","date","type","amount","category","desc","reference","status"];const csv=[cols.join(","),...state.records.map(r=>cols.map(c=>'"'+String(r[c]??"").replaceAll('"','""')+'"').join(","))].join("\r\n");const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="eTABUNG_transaksi_demo.csv";a.click();URL.revokeObjectURL(url)}
+async function editTx(id){if(!canEdit())return alert("Akses baca sahaja.");const r=state.records.find(x=>String(x.id)===String(id));if(!r)return;const v=prompt("Amaun baharu (RM):",r.amount);if(v===null)return;const n=Number(v);if(!Number.isFinite(n)||n<=0)return alert("Amaun tidak sah.");const payload=r.type==="Masuk"?{wang_masuk:n,wang_keluar:0}:{wang_keluar:n,wang_masuk:0};const {data,error}=await db.from("e-tabung-bhep-latihan").update(payload).eq("id",id).select("id").maybeSingle();if(error||!data)return alert("Gagal kemas kini: "+(error?.message||"Akses atau rekod tidak tersedia."));await loadData();alert("Transaksi dikemas kini dalam Supabase. Jejak audit perubahan masih perlu dibangunkan.");}
+const documentTypes = [
+  "TOR", "Minit Mesyuarat", "Surat Kelulusan", "Jawatankuasa",
+  "Dokumen Kewangan", "Garis Panduan", "Lain-lain"
+];
+const committeeFields = [
+  "pengerusi", "setiausaha", "tarikh_tamat_akaun",
+  "mesyuarat_terakhir", "ahli", "status_tindakan"
+];
+let fundDetails = null;
+let savingFundDetails = false;
+
+function showSelectedPage() {
+  if (!authorized()) return;
+  if (["governance", "approvals", "documents"].includes(state.page)) {
+    void loadFundDetails();
+  } else {
+    render();
+  }
+}
+
+async function loadFundDetails() {
+  if (!authorized()) return;
+  const profile = currentProfile;
+  const page = state.page;
+  const code = state.code;
+  const request = { page, code, loading: true, error: "", committee: null, documents: [] };
+  fundDetails = request;
+  render();
+
+  try {
+    if (page === "governance") {
+      const result = await db.from("jawatankuasa_tabung")
+        .select([...committeeFields, "dikemas_kini"].join(","))
+        .eq("kod_vot", code).maybeSingle();
+      if (result.error) throw result.error;
+      request.committee = result.data;
+    } else {
+      let lastId;
+      while (fundDetails === request && currentProfile === profile) {
+        let query = db.from("dokumen_tabung")
+          .select("id,jenis,tajuk,pautan,didaftarkan")
+          .eq("kod_vot", code).order("id").limit(100);
+        if (page === "approvals") query = query.in("jenis", ["TOR", "Surat Kelulusan"]);
+        if (lastId) query = query.gt("id", lastId);
+        const result = await query;
+        if (result.error) throw result.error;
+        if (!result.data.length) break;
+        request.documents.push(...result.data);
+        lastId = result.data.at(-1).id;
+      }
+      request.documents.sort((a, b) => b.didaftarkan.localeCompare(a.didaftarkan));
+    }
+  } catch (error) {
+    request.error = error.message || "Sambungan pangkalan data gagal.";
+  } finally {
+    request.loading = false;
+    if (fundDetails === request && currentProfile === profile && state.page === page && state.code === code) {
+      render();
+    }
+  }
+}
+
+function fundDetailsStatus() {
+  if (fundDetails?.loading || !fundDetails) return '<p role="status">Sedang memuatkan rekod…</p>';
+  if (fundDetails.error) {
+    return `<div class="notice" role="alert">Gagal memuatkan rekod. ${esc(fundDetails.error)}
+      <button type="button" class="btn secondary" onclick="loadFundDetails()">Cuba semula</button></div>`;
+  }
+  return "";
+}
+
+function governance() {
+  const status = fundDetailsStatus();
+  const committee = fundDetails?.committee ?? {};
+  const disabled = canEdit() ? "" : "disabled";
+  return `<div class="card">
+    <h2 class="sectiontitle">Jawatankuasa &amp; Mesyuarat Mengikut Vot</h2>
+    ${selectors(false)}
+    ${status || `<form onsubmit="saveCommittee(event)">
+      <div class="formgrid">
+        <label class="field">Pengerusi Jawatankuasa<input name="pengerusi" maxlength="200" value="${esc(committee.pengerusi)}" ${disabled}></label>
+        <label class="field">Setiausaha<input name="setiausaha" maxlength="200" value="${esc(committee.setiausaha)}" ${disabled}></label>
+        <label class="field">Tarikh Tamat Akaun<input type="date" name="tarikh_tamat_akaun" value="${esc(committee.tarikh_tamat_akaun)}" ${disabled}></label>
+        <label class="field">Tarikh Mesyuarat Terakhir<input type="date" name="mesyuarat_terakhir" value="${esc(committee.mesyuarat_terakhir)}" ${disabled}></label>
+        <label class="field wide">Senarai Ahli Jawatankuasa<textarea name="ahli" maxlength="4000" placeholder="Satu nama pada setiap baris" ${disabled}>${esc(committee.ahli)}</textarea></label>
+        <label class="field wide">Status Tindakan<textarea name="status_tindakan" maxlength="4000" ${disabled}>${esc(committee.status_tindakan)}</textarea></label>
+      </div>
+      ${canEdit() ? '<div style="margin-top:13px"><button class="btn" type="submit">Simpan Maklumat Jawatankuasa</button></div>' : ""}
+    </form>`}
+  </div>`;
+}
+
+async function saveCommittee(event) {
+  event.preventDefault();
+  if (!canEdit() || savingFundDetails) return;
+  const form = event.currentTarget;
+  const selected = fundDetails;
+  if (selected?.page !== "governance" || selected.loading || selected.error) return;
+  const profile = currentProfile;
+  const values = new FormData(form);
+  const payload = Object.fromEntries(committeeFields.map(field => [field, values.get(field).trim() || null]));
+  const button = form.querySelector('button[type="submit"]');
+  savingFundDetails = true;
+  button.disabled = true;
+
+  try {
+    const table = db.from("jawatankuasa_tabung");
+    const query = selected.committee
+      ? table.update(payload).eq("kod_vot", selected.code).eq("dikemas_kini", selected.committee.dikemas_kini)
+      : table.insert({ kod_vot: selected.code, ...payload });
+    const { data, error } = await query.select("kod_vot").maybeSingle();
+    if (error?.code === "23505" || (!error && !data)) {
+      alert("Rekod mungkin telah dikemas kini oleh pegawai lain. Salin perubahan anda jika perlu, kemudian muat semula halaman dan semak rekod terkini.");
+      return;
+    }
+    if (error) throw error;
+    if (currentProfile === profile && fundDetails === selected && state.page === "governance") {
+      await loadFundDetails();
+      alert("Maklumat jawatankuasa disimpan.");
+    }
+  } catch (error) {
+    alert("Gagal menyimpan maklumat jawatankuasa. " + error.message);
+  } finally {
+    savingFundDetails = false;
+    button.disabled = false;
+  }
+}
+
+function driveUrl(value) {
+  try {
+    const url = new URL(value);
+    const driveHost = ["drive.google.com", "docs.google.com"].includes(url.hostname);
+    if (driveHost && value.startsWith("https://") && url.protocol === "https:" &&
+        !url.port && !url.username && !url.password && url.pathname !== "/") return url.href;
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+function documentTable() {
+  if (!fundDetails.documents.length) return '<div class="empty">Tiada dokumen berdaftar untuk vot ini.</div>';
+  const rows = fundDetails.documents.map(record => {
+    const link = driveUrl(record.pautan);
+    return `<tr><td>${esc(record.jenis)}</td><td>${esc(record.tajuk)}</td>
+      <td>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Buka di Google Drive</a>` : "Pautan tidak sah"}</td></tr>`;
+  }).join("");
+  return `<div class="scroll"><table>
+    <thead><tr><th>Jenis Dokumen</th><th>Tajuk</th><th>Pautan</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`;
+}
+
+function documentForm(types) {
+  if(!canEdit())return "";
+  return `<form onsubmit="addDoc(event)" class="formgrid" style="margin:0 0 20px;padding:16px;background:#fcf8fa;border:1px solid #e7d9e1;border-radius:10px">
+      <label class="field">Jenis Dokumen<select name="jenis">${types.map(type => `<option>${type}</option>`).join("")}</select></label>
+      <label class="field">Tajuk<input name="tajuk" maxlength="250" required placeholder="Contoh: TOR Tabung Amanah"></label>
+      <label class="field wide">Pautan Google Drive<input type="url" name="pautan" maxlength="2048" required placeholder="https://drive.google.com/…"></label>
+      <div class="field wide"><span class="muted">Salin pautan fail daripada Google Drive. Pastikan hanya pegawai yang dibenarkan boleh membuka fail di Drive.</span></div>
+      <div><button class="btn" type="submit">Simpan</button></div>
+    </form>`;
+}
+function approvals() {
+  const status = fundDetailsStatus();
+  return `<div class="card"><h2 class="sectiontitle">TOR &amp; Rujukan Mengikut Vot</h2>
+    ${selectors(false)}
+    ${status || documentForm(["TOR","Surat Kelulusan"])+documentTable()}
+  </div>`;
+}
+function documents() {
+  const status = fundDetailsStatus();
+  return `<div class="card"><h2 class="sectiontitle">Pusat Dokumen BHEP</h2>
+    ${selectors(false)}
+    ${status || documentForm(documentTypes)+documentTable()}
+  </div>`;
+}
+
+async function addDoc(event) {
+  event.preventDefault();
+  if (!canEdit() || savingFundDetails) return;
+  const form = event.currentTarget;
+  const selected = fundDetails;
+  if (!["documents","approvals"].includes(selected?.page) || selected.loading || selected.error) return;
+  const profile = currentProfile;
+  const formData = new FormData(form);
+  const jenis = formData.get("jenis");
+  const tajuk = formData.get("tajuk").trim();
+  const pautan = driveUrl(formData.get("pautan").trim());
+  if (!tajuk || !documentTypes.includes(jenis) || !pautan) {
+    alert("Isi tajuk dan masukkan pautan Google Drive yang sah.");
+    return;
+  }
+  const button = form.querySelector('button[type="submit"]');
+  savingFundDetails = true;
+  button.disabled = true;
+  try {
+    const { error } = await db.from("dokumen_tabung").insert({
+      kod_vot: selected.code, jenis, tajuk, pautan
+    });
+    if (error?.code === "23505") {
+      alert("Pautan ini sudah didaftarkan untuk jenis dokumen dan vot yang sama.");
+      return;
+    }
+    if (error) throw error;
+    if (currentProfile === profile && fundDetails === selected && state.page === selected.page) {
+      await loadFundDetails();
+      alert("Dokumen berjaya disimpan.");
+    }
+  } catch (error) {
+    alert("Gagal menyimpan dokumen. " + error.message);
+  } finally {
+    savingFundDetails = false;
+    button.disabled = false;
+  }
+}
+
+function reports(){return `<div class="card"><h2 class="sectiontitle">Laporan & Jejak Audit Demonstrasi</h2><p class="muted">Eksport CSV mengandungi transaksi yang direkod dalam sesi prototaip ini sahaja. Tiada rekod rasmi diimport.</p><div class="toolbar"><button class="btn" onclick="exportCSV()">Eksport Transaksi CSV</button><button class="btn secondary" onclick="navigate('transactions')">Lihat Lejar</button></div><table><tr><th>Petunjuk</th><th>Bilangan</th></tr><tr><td>Rekod Supabase</td><td>${state.records.length}</td></tr><tr><td>Direkod</td><td>${state.records.filter(r=>r.status==="Direkod").length}</td></tr><tr><td>Menunggu pengesahan rasmi</td><td>Semua rekod Supabase</td></tr></table><div class="notice">Log masuk dan sekatan akses disahkan oleh Supabase. Jejak audit perubahan transaksi penuh masih belum disediakan.</div></div>`}
+function exportCSV(){if(!authorized())return;const cols=["id","code","semester","date","type","amount","category","desc","reference","status"];const csv=[cols.join(","),...state.records.map(r=>cols.map(c=>'"'+String(r[c]??"").replaceAll('"','""')+'"').join(","))].join("\r\n");const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="eTABUNG_transaksi_demo.csv";a.click();URL.revokeObjectURL(url)}
 const PROJECT_URL="https://htfqwwjssrfxvwyfwcow.supabase.co";
 const PUBLISHABLE_KEY="sb_publishable_8USbGScGbMS1OmZz_Qb7iA_pYIKK6zA";
 const db=window.supabase?.createClient(PROJECT_URL,PUBLISHABLE_KEY);
-let currentProfile=null;
+let currentProfile=null,authReady=false,authVersion=0,authChecking=false,authScheduled=false,authNotice="",signingOut=false;
+const identity=()=>document.getElementById("identity");
+function clearProtectedData(){
+ authReady=false;currentProfile=null;state.records=[];semesters=[];fundDetails=null;savingFundDetails=false;
+ document.getElementById("nav").replaceChildren();identity().textContent="Belum log masuk";
+ document.getElementById("content").replaceChildren();
+}
+function lockApp(message=""){
+ ++authVersion;authChecking=false;authNotice=message;clearProtectedData();showLogin(message);
+}
 function showLogin(message=""){
- document.getElementById("nav").innerHTML="";
+ if(authorized())return;
+ document.getElementById("nav").replaceChildren();
  document.getElementById("heading").textContent="Log Masuk e-TABUNG BHEP";
  document.getElementById("subtitle").textContent="Akses berdaftar melalui Supabase Authentication";
- document.getElementById("identity").textContent="Belum log masuk";
- document.getElementById("content").innerHTML=`<div class="card" style="max-width:460px;margin:32px auto"><h2 class="sectiontitle">Log Masuk Pegawai</h2><p class="muted">Gunakan akaun yang telah didaftarkan oleh pentadbir Supabase.</p>${message?`<div class="notice">${esc(message)}</div>`:""}<form onsubmit="signIn(event)" class="formgrid"><label class="field wide">Emel<input name="email" type="email" autocomplete="username" required></label><label class="field wide">Kata laluan<input name="password" type="password" autocomplete="current-password" required></label><div><button class="btn">Log Masuk</button></div></form></div>`;
+ identity().textContent="Belum log masuk";
+ document.getElementById("content").innerHTML=`<div class="card" style="max-width:460px;margin:32px auto"><h2 class="sectiontitle">Log Masuk Pegawai</h2><p class="muted">Gunakan akaun yang telah didaftarkan oleh pentadbir Supabase.</p>${message?`<div class="notice" role="alert">${esc(message)}</div>`:""}<form onsubmit="signIn(event)" class="formgrid"><label class="field wide">Emel<input name="email" type="email" autocomplete="username" required></label><label class="field wide">Kata laluan<input name="password" type="password" autocomplete="current-password" required></label><div><button class="btn" type="submit">Log Masuk</button></div></form></div>`;
 }
-async function signIn(e){e.preventDefault();if(!db)return showLogin("Pustaka Supabase gagal dimuatkan. Semak sambungan internet.");const f=new FormData(e.target);const {error}=await db.auth.signInWithPassword({email:f.get("email"),password:f.get("password")});if(error)return showLogin("Log masuk gagal: "+error.message);await initializeUser();}
-async function signOut(){await db.auth.signOut();currentProfile=null;state.records=[];showLogin();}
-async function initializeUser(){const {data:{user},error}=await db.auth.getUser();if(error||!user){currentProfile=null;showLogin();return;}
- const result=await db.from("profil_pengguna").select("id,nama_penuh,peranan,status").eq("id",user.id).maybeSingle();
- if(result.error||!result.data||result.data.status!=="aktif"||!["pegawai_rekod","pengurusan"].includes(result.data.peranan)){await db.auth.signOut();currentProfile=null;showLogin("Profil aktif dengan peranan Pegawai Rekod atau Pengurusan belum tersedia. Sila semak profil_pengguna.");return;}
- currentProfile=result.data;await loadSemesters();document.getElementById("identity").innerHTML=`<strong>${esc(currentProfile.nama_penuh)}</strong><div style="margin:8px 0">${esc(role())}</div><button class="btn secondary" onclick="signOut()">Log Keluar</button>`;await loadData();}
-async function loadData(){const [funds,tx]=await Promise.all([db.from("tabung").select("kod_vot,nama_tabung,status").order("kod_vot"),db.from("e-tabung-bhep-latihan").select("id,kod_vot,semester,tarikh_transaksi,no_rujukan,keterangan,wang_masuk,wang_keluar,status_pengesahan").order("tarikh_transaksi",{ascending:false}).limit(1000)]);
- if(funds.error||tx.error){document.getElementById("content").innerHTML=`<div class="notice">Gagal memuatkan data: ${esc(funds.error?.message||tx.error?.message)}. Semak Data API dan polisi RLS.</div>`;return;}
+function showAuthLoading(){
+ document.getElementById("heading").textContent="e-TABUNG BHEP";
+ document.getElementById("subtitle").textContent="Mengesahkan akses pengguna…";
+ document.getElementById("content").innerHTML='<div class="card" role="status">Sedang menyemak sesi dan kebenaran akses…</div>';
+}
+async function signIn(e){
+ e.preventDefault();if(!db)return showLogin("Pustaka Supabase gagal dimuatkan. Semak sambungan internet.");
+ const form=e.currentTarget,button=form.querySelector("button[type=submit]"),f=new FormData(form);
+ if(button.disabled)return;button.disabled=true;button.textContent="Sedang log masuk…";authNotice="";
+ try{
+  const {error}=await db.auth.signInWithPassword({email:String(f.get("email")).trim(),password:f.get("password")});
+  if(error){showLogin("Log masuk gagal. Semak emel dan kata laluan anda.");return;}
+  scheduleAuthCheck();
+ }catch{showLogin("Sambungan log masuk gagal. Sila cuba semula.");}finally{button.disabled=false;button.textContent="Log Masuk";}
+}
+async function signOut(){
+ signingOut=true;lockApp();authNotice="";
+ try{const {error}=await db.auth.signOut({scope:"local"});if(error)showLogin("Gagal menamatkan sesi. Sila cuba log keluar semula atau tutup pelayar.");}
+ catch{showLogin("Gagal menamatkan sesi. Sila tutup pelayar.");}
+ finally{signingOut=false;}
+}
+function scheduleAuthCheck(){
+ if(authScheduled||authChecking||signingOut||!db)return;
+ authScheduled=true;
+ setTimeout(()=>{authScheduled=false;if(!signingOut)void initializeUser();},0);
+}
+async function initializeUser(){
+ if(authChecking)return;
+ const version=++authVersion;authChecking=true;clearProtectedData();showAuthLoading();
+ try{
+  const {data:{user},error}=await db.auth.getUser();
+  if(version!==authVersion)return;
+  if(error||!user){lockApp(authNotice);return;}
+  const result=await db.from("profil_pengguna").select("id,nama_penuh,peranan,status").eq("id",user.id).maybeSingle();
+  if(version!==authVersion)return;
+  if(result.error){lockApp("Profil pengguna gagal disemak. Sila cuba semula.");return;}
+  if(!result.data||result.data.status!=="aktif"||!["pegawai_rekod","pengurusan"].includes(result.data.peranan)){
+   const message="Akaun anda belum diberikan akses aktif sebagai Pegawai Rekod atau Pengurusan.";
+   lockApp(message);await db.auth.signOut({scope:"local"});return;
+  }
+  currentProfile=result.data;state.page=routeFromHash();authNotice="";
+  await loadSemesters();if(version!==authVersion)return;
+  if(!await loadData()){if(version===authVersion)lockApp("Data tidak dapat dimuatkan. Sila cuba log masuk semula.");return;}
+  if(version!==authVersion)return;
+  authReady=true;identity().innerHTML=`<strong>${esc(currentProfile.nama_penuh||"Pengguna")}</strong><div style="margin:8px 0">${esc(role())}</div><button class="btn secondary" onclick="signOut()">Log Keluar</button>`;
+  showSelectedPage();
+ }catch{if(version===authVersion)lockApp("Sambungan Supabase gagal. Sila cuba semula.");}
+ finally{if(version===authVersion)authChecking=false;}
+}
+async function loadData(){
+ const version=authVersion; if(!currentProfile)return false;
+ const funds=await db.from("tabung").select("kod_vot,nama_tabung,status").order("kod_vot");
+ if(version!==authVersion)return false;
+ if(funds.error){if(authorized())alert("Gagal memuatkan data tabung.");return false;}
+ const all=[];let lastId=null;
+ for(;;){
+  let q=db.from("e-tabung-bhep-latihan").select("id,kod_vot,semester,tarikh_transaksi,no_rujukan,keterangan,wang_masuk,wang_keluar,status_pengesahan").order("id").limit(500);
+  if(lastId!==null)q=q.gt("id",lastId);
+  const result=await q;
+  if(version!==authVersion)return false;
+  if(result.error){if(authorized())alert("Gagal memuatkan transaksi.");return false;}
+  if(!result.data.length)break;
+  all.push(...result.data);lastId=result.data.at(-1).id;
+ }
+ const tx={data:all.sort((a,b)=>String(b.tarikh_transaksi||"").localeCompare(String(a.tarikh_transaksi||"")))};
+
  const names=new Map(funds.data.map(a=>[a.kod_vot,a.nama_tabung]));accounts.forEach(a=>{if(names.has(a.code))a.name=names.get(a.code)});
  state.records=tx.data.map(r=>{const incoming=Number(r.wang_masuk||0),outgoing=Number(r.wang_keluar||0),parts=String(r.keterangan||"").split(" — ");return {id:r.id,code:r.kod_vot,semester:r.semester,date:r.tarikh_transaksi,type:outgoing>0?"Keluar":"Masuk",amount:outgoing>0?outgoing:incoming,category:parts.length>1?parts.shift():"Transaksi",desc:parts.length?parts.join(" — "):r.keterangan||"",reference:r.no_rujukan||"",status:r.status_pengesahan||"Direkod"}});
- render();}
-if(!db)showLogin("Pustaka Supabase tidak dapat dimuatkan.");else initializeUser();
+ if(authorized())showSelectedPage();return true;}
+if(!db)showLogin("Pustaka Supabase tidak dapat dimuatkan.");
+else {
+ db.auth.onAuthStateChange((event,session)=>{
+  if(event==="SIGNED_OUT"){lockApp(authNotice);return;}
+  if(event==="INITIAL_SESSION"||event==="TOKEN_REFRESHED"||
+      (event==="SIGNED_IN"&&(!authorized()||session?.user.id!==currentProfile?.id)))scheduleAuthCheck();
+ });
+ showAuthLoading();scheduleAuthCheck();
+}
 </script></body></html>
