@@ -4,7 +4,7 @@
 </style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script></head><body><aside><div class="brand">e-TABUNG <span style="color:#f5c9dc">BHEP</span><small>Universiti Putra Malaysia<br>18 Tabung • Sambungan Supabase</small></div><nav id="nav"></nav><div id="identity" style="padding:20px 13px;font-size:12px;color:#f4dbe7">Belum log masuk</div></aside><main><div class="top"><div><h1 id="heading">Dashboard Pengurusan</h1><div class="sub" id="subtitle">Pemantauan 18 akaun tabung BHEP</div></div><span class="pill">UJIAN SAMBUNGAN • BUKAN PRODUKSI</span></div><div id="content"></div><div class="footer">e-TABUNG BHEP • Sambungan Supabase untuk ujian • Baki awal dan penyata rasmi belum disahkan • Jejak audit lengkap belum disediakan.</div></main>
 <script>
 const accounts=[{"code": "6204300", "name": "Persatuan Hindu UPM", "source": true}, {"code": "6248700", "name": "Program Pembangunan Siswa Sulung Keluarga", "source": true}, {"code": "6201200", "name": "Tabung Hadiah Pelajar", "source": true}, {"code": "6554600", "name": "Tabung Amanah Pemerkasaan Pelajar", "source": true}, {"code": "6541600", "name": "Akaun Amanah Insurans & Kebajikan Pelajar Pasca Siswazah Tempatan", "source": true}, {"code": "6291390", "name": "Tasfforce Kebajikan UA Malaysia", "source": false}, {"code": "6200300", "name": "Tabung Perlindungan Pelajar Prasiswazah", "source": true}, {"code": "6206100", "name": "Tabung Amanah Sultan Alaeddin Sulaiman", "source": true}, {"code": "6230500", "name": "Aktiviti Pembangunan Sahsiah Pelajar", "source": true}, {"code": "6553400", "name": "Kelab Debat Serdang Royal", "source": false}, {"code": "6539100", "name": "Tabung Kokurikulum Pelajar", "source": true}, {"code": "6291160", "name": "Perkhidmatan dan Sewaan Fasiliti BHEP", "source": true}, {"code": "6200200", "name": "Tabung Kebajikan Pelajar Prasiswazah", "source": true}, {"code": "6247600", "name": "Akaun Amanah MAKUM", "source": true}, {"code": "6230600", "name": "Sumbangan Agensi Luar", "source": true}, {"code": "6539200", "name": "Akaun Amanah Kenderaan", "source": true}, {"code": "6291600", "name": "Akaun Amanah Dapur Siswa Madani UPM", "source": true}, {"code": "6630047", "name": "Akaun Amanah Caj Perkhidmatan Aktiviti Penjanaan", "source": true}];
-const menu=[["dashboard","▦","Dashboard Utama"],["accounts","▤","Senarai 18 Akaun"],["transactions","⇄","Transaksi & Semester"],["governance","♙","Jawatankuasa & Mesyuarat"],["approvals","▣","TOR & Rujukan"],["documents","▣","Pusat Dokumen"],["reports","▥","Laporan & Audit"]];
+const menu=[["dashboard","▦","Dashboard Utama"],["accounts","▤","Senarai 18 Akaun"],["transactions","⇄","Transaksi & Semester"],["governance","♙","Jawatankuasa & Mesyuarat"],["documents","▣","Pusat Dokumen"],["reports","▥","Laporan & Audit"]];
 let semesters=[{nama:"S2 2025/2026",aktif:true},{nama:"S1 2026/2027",aktif:true},{nama:"Lain-lain / belum ditetapkan",aktif:true}];
 let state={page:"dashboard",code:"6539100",semester:"S1 2026/2027",search:"",records:[]};
 const fmt=n=>"RM "+Number(n||0).toLocaleString("ms-MY",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -18,7 +18,7 @@ const roleNote=()=>canEdit()?`Akaun Pegawai Rekod: kebenaran menambah dan mengub
 const rows=()=>state.records.filter(r=>r.code===state.code&&r.semester===state.semester);
 const totals=arr=>arr.reduce((a,r)=>{if(r.status==="Direkod"){a[r.type==="Masuk"?"income":"expense"]+=Number(r.amount)}return a},{income:0,expense:0});
 const filterAccount=(code,sem)=>state.records.filter(r=>(!code||r.code===code)&&(!sem||r.semester===sem));
-const routeFromHash=()=>{const p=location.hash.slice(1);return menu.some(([key])=>key===p)?p:"dashboard";};
+const routeFromHash=()=>{const p=location.hash.slice(1);if(p==="approvals")return "documents";return menu.some(([key])=>key===p)?p:"dashboard";};
 function navigate(p){
  if(!authorized())return showLogin("Sila log masuk dahulu.");
  if(!menu.some(([key])=>key===p))p="dashboard";
@@ -42,11 +42,11 @@ async function verifyRoute(){
 }
 window.addEventListener("hashchange",()=>{if(authorized())void verifyRoute();});
 function render(){if(!authorized())return;document.getElementById("nav").innerHTML=menu.map(([k,i,t])=>`<button class="${state.page===k?"active":""}" onclick="navigate('${k}')"><span>${i}</span>${t}</button>`).join("");
-const headings={dashboard:["Dashboard Pengurusan","Ringkasan pemantauan, bukan penyatuan dana antara akaun"],accounts:["Senarai Akaun Tabung","18 vot dengan sumber kewangan dan jawatankuasa berasingan"],transactions:["Transaksi Mengikut Vot & Semester","Setiap transaksi dipautkan kepada satu vot dan satu semester"],governance:["Jawatankuasa & Mesyuarat","Tadbir urus berasingan mengikut akaun"],approvals:["TOR & Rujukan Akaun","Daftar kelulusan dan status TOR"],documents:["Pusat Dokumen","Indeks dokumen dan pautan folder rangkaian BHEP"],reports:["Laporan & Jejak Audit","Semakan transaksi dan eksport rekod"]};
+const headings={dashboard:["Dashboard Pengurusan","Ringkasan pemantauan, bukan penyatuan dana antara akaun"],accounts:["Senarai Akaun Tabung","18 vot dengan sumber kewangan dan jawatankuasa berasingan"],transactions:["Transaksi Mengikut Vot & Semester","Setiap transaksi dipautkan kepada satu vot dan satu semester"],governance:["Jawatankuasa & Mesyuarat","Tadbir urus berasingan mengikut akaun"],documents:["Pusat Dokumen","Dokumen dan pautan Google Drive mengikut vot"],reports:["Laporan & Jejak Audit","Semakan transaksi dan eksport rekod"]};
 document.getElementById("heading").textContent=headings[state.page][0];document.getElementById("subtitle").textContent=headings[state.page][1];
-document.getElementById("content").innerHTML=`<div class="notice">${roleNote()} Kebenaran akses dikuatkuasakan oleh polisi RLS pangkalan data.</div>`+({dashboard,accounts:accountPage,transactions:transactionPage,governance,approvals,documents,reports})[state.page]();
+document.getElementById("content").innerHTML=`<div class="notice">${roleNote()} Kebenaran akses dikuatkuasakan oleh polisi RLS pangkalan data.</div>`+({dashboard,accounts:accountPage,transactions:transactionPage,governance,documents,reports})[state.page]();
 }
-function dashboard(){const confirmed=state.records.filter(r=>r.status==="Direkod"),t=totals(confirmed),pending=state.records.filter(r=>r.status==="Direkod").length;const series=accounts.map(a=>({code:a.code,...totals(filterAccount(a.code))}));const max=Math.max(1,...series.map(x=>Math.max(x.income,x.expense)));return `<div class="notice">Paparan ujian: angka berasal daripada rekod transaksi dalam Supabase. Ini bukan baki rasmi; baki awal dan rekonsiliasi perlu disahkan dengan Bendahari.</div><div class="metrics"><div class="card metric"><small>Akaun Berdaftar</small><strong>18</strong><span>18 vot berasingan</span></div><div class="card metric"><small>Wang Masuk Direkod</small><strong>${fmt(t.income)}</strong><span>Rekod Supabase</span></div><div class="card metric"><small>Wang Keluar Direkod</small><strong>${fmt(t.expense)}</strong><span>Rekod Supabase</span></div><div class="card metric"><small>Jumlah Transaksi</small><strong>${pending}</strong><span>Rekod Supabase</span></div></div><div class="cols"><div class="card"><h2 class="sectiontitle">Perbandingan Masuk / Keluar Mengikut Vot</h2><div class="bars">${series.map(x=>`<div class="barpair" title="${x.code}: masuk ${fmt(x.income)}, keluar ${fmt(x.expense)}"><div class="bar" style="height:${Math.max(2,100*x.income/max)}%"></div><div class="bar out" style="height:${Math.max(2,100*x.expense/max)}%"></div><label>${x.code.slice(-4)}</label></div>`).join("")}</div><div class="legend"><b style="background:#9b426d"></b>Wang masuk <b style="background:#aaa0aa"></b>Wang keluar <span class="muted"> • Label 4 digit terakhir vot</span></div></div><div class="card"><h2 class="sectiontitle">Status Tadbir Urus</h2><table><tr><td>Akaun berdaftar</td><td><strong>18</strong></td></tr><tr><td>Fail Excel sumber tersedia</td><td><strong>16</strong></td></tr><tr><td>Belum mempunyai fail sumber</td><td><strong>2</strong></td></tr><tr><td>Tarikh tamat akaun disahkan</td><td><button class="btn secondary" onclick="navigate('governance')">Lihat butiran</button></td></tr><tr><td>TOR / kelulusan disahkan</td><td><button class="btn secondary" onclick="navigate('approvals')">Lihat butiran</button></td></tr><tr><td>Mesyuarat JK</td><td><button class="btn secondary" onclick="navigate('governance')">Lihat butiran</button></td></tr></table><p class="muted" style="font-size:12px">Akaun tidak digabungkan secara perakaunan; paparan ini hanya agregat pemantauan.</p></div></div>`}
+function dashboard(){const confirmed=state.records.filter(r=>r.status==="Direkod"),t=totals(confirmed),pending=state.records.filter(r=>r.status==="Direkod").length;const series=accounts.map(a=>({code:a.code,...totals(filterAccount(a.code))}));const max=Math.max(1,...series.map(x=>Math.max(x.income,x.expense)));return `<div class="notice">Paparan ujian: angka berasal daripada rekod transaksi dalam Supabase. Ini bukan baki rasmi; baki awal dan rekonsiliasi perlu disahkan dengan Bendahari.</div><div class="metrics"><div class="card metric"><small>Akaun Berdaftar</small><strong>18</strong><span>18 vot berasingan</span></div><div class="card metric"><small>Wang Masuk Direkod</small><strong>${fmt(t.income)}</strong><span>Rekod Supabase</span></div><div class="card metric"><small>Wang Keluar Direkod</small><strong>${fmt(t.expense)}</strong><span>Rekod Supabase</span></div><div class="card metric"><small>Jumlah Transaksi</small><strong>${pending}</strong><span>Rekod Supabase</span></div></div><div class="cols"><div class="card"><h2 class="sectiontitle">Perbandingan Masuk / Keluar Mengikut Vot</h2><div class="bars">${series.map(x=>`<div class="barpair" title="${x.code}: masuk ${fmt(x.income)}, keluar ${fmt(x.expense)}"><div class="bar" style="height:${Math.max(2,100*x.income/max)}%"></div><div class="bar out" style="height:${Math.max(2,100*x.expense/max)}%"></div><label>${x.code.slice(-4)}</label></div>`).join("")}</div><div class="legend"><b style="background:#9b426d"></b>Wang masuk <b style="background:#aaa0aa"></b>Wang keluar <span class="muted"> • Label 4 digit terakhir vot</span></div></div><div class="card"><h2 class="sectiontitle">Status Tadbir Urus</h2><table><tr><td>Akaun berdaftar</td><td><strong>18</strong></td></tr><tr><td>Fail Excel sumber tersedia</td><td><strong>16</strong></td></tr><tr><td>Belum mempunyai fail sumber</td><td><strong>2</strong></td></tr><tr><td>Tarikh tamat akaun disahkan</td><td><button class="btn secondary" onclick="navigate('governance')">Lihat butiran</button></td></tr><tr><td>TOR / Surat Kelulusan</td><td><button class="btn secondary" onclick="navigate('documents')">Lihat butiran</button></td></tr><tr><td>Mesyuarat JK</td><td><button class="btn secondary" onclick="navigate('governance')">Lihat butiran</button></td></tr></table><p class="muted" style="font-size:12px">Akaun tidak digabungkan secara perakaunan; paparan ini hanya agregat pemantauan.</p></div></div>`}
 function accountPage(){let q=state.search.toLowerCase();return `<div class="card"><div class="toolbar"><input placeholder="Cari kod vot atau nama tabung" value="${esc(state.search)}" oninput="state.search=this.value;render()"><button class="btn secondary" onclick="state.search='';render()">Kosongkan</button><button class="btn" type="button" onclick="printAccountSummary()">🖨 Cetak Rumusan 18 Tabung / PDF</button></div><div class="scroll"><table><thead><tr><th>Kod Vot</th><th>Nama Akaun</th><th>Fail Sumber</th><th>Rekod Demonstrasi</th><th>Tindakan</th></tr></thead><tbody>${accounts.filter(a=>a.code.includes(q)||a.name.toLowerCase().includes(q)).map(a=>`<tr><td><strong>${a.code}</strong></td><td>${esc(a.name)}</td><td><span class="tag ${a.source?"":"warn"}">${a.source?"Ada Excel":"Belum ada Excel"}</span></td><td>${filterAccount(a.code).length}</td><td><button class="btn secondary" onclick="state.code='${a.code}';navigate('transactions')">Lihat Lejar</button></td></tr>`).join("")}</tbody></table></div></div>`}
 function printAccountSummary(){
  if(!authorized()){alert("Sila log masuk dahulu.");return;}
@@ -151,7 +151,7 @@ let savingFundDetails = false;
 
 function showSelectedPage() {
   if (!authorized()) return;
-  if (["governance", "approvals", "documents"].includes(state.page)) {
+  if (["governance", "documents"].includes(state.page)) {
     void loadFundDetails();
   } else {
     render();
@@ -180,7 +180,6 @@ async function loadFundDetails() {
         let query = db.from("dokumen_tabung")
           .select("id,jenis,tajuk,pautan,didaftarkan")
           .eq("kod_vot", code).order("id").limit(100);
-        if (page === "approvals") query = query.in("jenis", ["TOR", "Surat Kelulusan"]);
         if (lastId) query = query.gt("id", lastId);
         const result = await query;
         if (result.error) throw result.error;
@@ -301,13 +300,6 @@ function documentForm(types) {
       <div><button class="btn" type="submit">Simpan</button></div>
     </form>`;
 }
-function approvals() {
-  const status = fundDetailsStatus();
-  return `<div class="card"><h2 class="sectiontitle">TOR &amp; Rujukan Mengikut Vot</h2>
-    ${selectors(false)}
-    ${status || documentForm(["TOR","Surat Kelulusan"])+documentTable()}
-  </div>`;
-}
 function documents() {
   const status = fundDetailsStatus();
   return `<div class="card"><h2 class="sectiontitle">Pusat Dokumen BHEP</h2>
@@ -321,7 +313,7 @@ async function addDoc(event) {
   if (!canEdit() || savingFundDetails) return;
   const form = event.currentTarget;
   const selected = fundDetails;
-  if (!["documents","approvals"].includes(selected?.page) || selected.loading || selected.error) return;
+  if (selected?.page !== "documents" || selected.loading || selected.error) return;
   const profile = currentProfile;
   const formData = new FormData(form);
   const jenis = formData.get("jenis");
